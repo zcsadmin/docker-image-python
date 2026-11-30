@@ -6,6 +6,16 @@ ARG DEBIAN_VERSION=bookworm
 #
 FROM python:${PYTHON_VERSION}-slim-${DEBIAN_VERSION} AS base
 
+# Apply Debian security updates on top of the upstream image: upstream is rebuilt
+# only from time to time, so its system packages lag behind the fixes (AP-5698).
+RUN set -ex; apt-get update && \
+    apt-get upgrade -y --no-install-recommends && \
+    rm -rf /var/lib/apt/lists/*
+
+# Upgrade pip as well: the libraries it vendors (urllib3, msgpack) get security
+# fixes before upstream ships a newer pip (AP-5698).
+RUN pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore --upgrade pip
+
 ARG DOCKER_USER=bob
 ARG DOCKER_GROUP=bob
 
