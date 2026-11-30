@@ -39,12 +39,14 @@ Multi-arch builds need a buildx builder with the `docker-container` driver; the 
 
 ## CI
 
-Three scheduled workflows (every 7 days, staggered 00:00/02:00/04:00, plus manual dispatch) rebuild images only when the upstream base digest (checked via `skopeo`) changes:
+Scheduled workflows check the upstream base digest (via `skopeo`) every day and rebuild when it changes:
 
-- `rebuild-3_11-3_12-on-upstream-update.yml` watches **both** `python:3.11-slim-bookworm` and `python:3.12-slim-bookworm`; since both versions are built by the single `build-and-push.sh`, a change to either digest triggers one run of that script, and both digests get committed.
-- `rebuild-3_13/3_14-on-upstream-update.yml` each watch `python:3.1X-slim-trixie` and run their own script.
+- `rebuild-3_11-3_12-on-upstream-update.yml.disabled` (switched off: 3.11 and 3.12 are no longer rebuilt) watches **both** `python:3.11-slim-bookworm` and `python:3.12-slim-bookworm`; a change to either digest triggers one run of `build-and-push.sh`, and both digests get committed.
+- `rebuild-3_13/3_14-on-upstream-update.yml` each watch `python:3.1X-slim-trixie` (daily at 02:00 / 00:00 UTC) and run their own script. They also **rebuild every Monday** (02:30 / 00:30 UTC) even when the digest is unchanged, because the `base` stage runs `apt-get upgrade` and Debian security fixes land between upstream rebuilds (AP-5698). A manual dispatch rebuilds only on a digest change, unless `force` is ticked.
 
-On change the workflow logs into Docker Hub (secrets), runs the build script, and commits the new digest(s) to `.github/state/*.digest`.
+On a build the workflow logs into Docker Hub (secrets) and runs the build script; on a digest change it also commits the new digest(s) to `.github/state/*.digest`.
+
+**Every rebuild overwrites the shared `zcscompany/python:<version>-*` tags**: all downstream services pick up the new image at their next build.
 
 ## Downstream usage quirks
 

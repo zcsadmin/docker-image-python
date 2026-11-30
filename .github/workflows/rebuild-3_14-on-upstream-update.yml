@@ -2,8 +2,14 @@ name: Rebuild 3.14 On Upstream Update
 
 on:
   schedule:
-    - cron: "0 0 * * *"
+    - cron: "0 0 * * *"   # daily: rebuild only if the upstream digest changed
+    - cron: "30 0 * * 1"  # weekly: rebuild anyway, to pick up Debian security updates (apt-get upgrade)
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild and push even if the upstream digest is unchanged"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -44,13 +50,26 @@ jobs:
           echo "latest: ${{ steps.latest.outputs.digest }}"
           echo "stored: ${{ steps.stored.outputs.digest }}"
 
+      - name: Decide whether to build
+        id: decide
+        run: |
+          if [ "${{ steps.latest.outputs.digest }}" != "${{ steps.stored.outputs.digest }}" ]; then
+            echo "reason: upstream digest changed"; echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "30 0 * * 1" ]; then
+            echo "reason: weekly rebuild for system package updates"; echo "build=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ inputs.force }}" = "true" ]; then
+            echo "reason: forced by manual dispatch"; echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Login to Docker Hub
-        if: steps.latest.outputs.digest != steps.stored.outputs.digest
+        if: steps.decide.outputs.build == 'true'
         run: |
           echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
 
       - name: Build and push 3.14 images
-        if: steps.latest.outputs.digest != steps.stored.outputs.digest
+        if: steps.decide.outputs.build == 'true'
         run: |
           set -euo pipefail
           bash ./build-and-push-3_14.sh
@@ -69,5 +88,5 @@ jobs:
           git push
 
       - name: Skip build when unchanged
-        if: steps.latest.outputs.digest == steps.stored.outputs.digest
+        if: steps.decide.outputs.build != 'true'
         run: echo "Upstream python:3.14-slim-trixie digest unchanged. Skipping build."
